@@ -44,7 +44,8 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manip
 #ep{flex:2 1 0}#sc{flex:3 1 0}
 .row button{flex:none;height:52px;padding:0 16px;border:0;border-radius:8px;background:#fff;color:#15171a;font-weight:800}
 .row button:disabled{opacity:.5}
-.top button{background:none;border:0;min-height:44px;padding:0 4px;text-decoration:underline;text-underline-offset:4px;white-space:nowrap}
+.top button{background:none;border:0;min-height:44px;padding:0 4px;text-decoration:underline;text-underline-offset:4px;white-space:nowrap;font-size:14px}
+#pv{position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:.01;pointer-events:none}
 .sign{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:2vh;padding:16px 0}
 .mark{width:min(22vw,18vh);aspect-ratio:1;border-radius:50%;border:min(3vw,2.4vh) solid #fff}
 [data-s=rolling] .mark{background:#fff;animation:p 1.6s ease-in-out infinite}
@@ -91,7 +92,7 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manip
 </main>
 
 <main id="live" hidden>
-  <div class="top"><span id="roomName"></span><span><button id="share">링크 공유</button> <button id="pair" hidden>버튼 등록</button> <button id="logout" hidden>로그아웃</button></span></div>
+  <div class="top"><span id="roomName"></span><span><button id="pip" hidden>작은 창</button> <button id="share">링크 공유</button> <button id="pair" hidden>버튼 등록</button> <button id="logout" hidden>로그아웃</button></span></div>
   <div class="sign" role="status" aria-live="polite">
     <div class="mark" aria-hidden="true"></div>
     <div class="word" id="word"></div>
@@ -114,6 +115,7 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manip
   <p class="demo" data-demo hidden>시험 모드예요. 다른 폰에는 전달되지 않아요.</p>
 </main>
 
+<video id="pv" muted playsinline aria-hidden="true" tabindex="-1"></video>
 <script src="config.js"></script>
 <script>
 (() => {
@@ -162,7 +164,7 @@ function accept(d) {
   render();
 }
 async function poll() {
-  if (!room || document.hidden) return;
+  if (!room || (document.hidden && !pip)) return;
   if (demo) {
     try { demoData = JSON.parse(store.get("demo." + room)) || demoData; } catch {}
     return accept(demoData);
@@ -273,6 +275,47 @@ $("sceneForm").oninput = $("noticeForm").oninput = () => render();
 function warn(t) { $("warn").textContent = t; $("warn").hidden = !t; }
 $("cut").onclick = press;
 
+/* 작은 창(PIP): 상태를 그림으로 그려 영상처럼 띄움. 시계가 멈추면 갱신이 멈췄다는 뜻 */
+let pip = false, ticker = null, canvas = null;
+const pv = $("pv"), pipOK = !!window.HTMLCanvasElement.prototype.captureStream && (document.pictureInPictureEnabled || !!pv.webkitSupportsPresentationMode);
+$("pip").hidden = !pipOK;
+function paint() {
+  if (!canvas) return;
+  const g = canvas.getContext("2d"), W = canvas.width, H = canvas.height, k = document.body.dataset.s, z = x => String(x).padStart(2, "0"), d = new Date();
+  const font = '"Apple SD Gothic Neo","Noto Sans KR","Noto Sans CJK KR",sans-serif';
+  const line = (t, y, size, weight = 900) => { do { g.font = `${weight} ${size}px ${font}`; size -= 4; } while (size > 20 && g.measureText(t).width > W - 40); g.fillText(t, W / 2, y); };
+  g.fillStyle = { rolling: "#c8101c", standby: "#08713a" }[k] || "#1a45c4"; g.fillRect(0, 0, W, H);
+  g.fillStyle = "#fff"; g.textAlign = "center"; g.textBaseline = "middle";
+  const sc = $("scene").hidden ? "" : $("scene").textContent;
+  line($("word").textContent, sc ? 128 : 160, sc ? 150 : 170);
+  if (sc) line(sc, 246, 64);
+  line(`${room}  ${z(d.getHours())}:${z(d.getMinutes())}:${z(d.getSeconds())}`, 322, 36, 700);
+}
+function pipOff() {
+  pip = false; set("pip", "작은 창");
+  if (ticker) { ticker.terminate(); ticker = null; }
+  if (pv.srcObject) { pv.srcObject.getTracks().forEach(t => t.stop()); pv.srcObject = null; }
+}
+$("pip").onclick = async () => {
+  if (pip) {
+    try { document.pictureInPictureElement ? await document.exitPictureInPicture() : pv.webkitSetPresentationMode("inline"); } catch {}
+    return pipOff();
+  }
+  try {
+    if (!canvas) { canvas = document.createElement("canvas"); canvas.width = 640; canvas.height = 360; }
+    paint(); pv.srcObject = canvas.captureStream(5); paint();
+    await pv.play();
+    if (pv.requestPictureInPicture) await pv.requestPictureInPicture(); else pv.webkitSetPresentationMode("picture-in-picture");
+    pip = true; set("pip", "작은 창 닫기"); warn("");
+    let n = 0;
+    ticker = new Worker(URL.createObjectURL(new Blob(["setInterval(()=>postMessage(0),1000)"], { type: "text/javascript" })));
+    ticker.onmessage = () => { render(); if (++n % 5 === 0) poll(); };
+  } catch { pipOff(); warn("이 브라우저에서는 작은 창을 열 수 없어요. 안드로이드는 크롬에서 열어보세요. 아이폰은 안 될 수 있어요."); }
+};
+pv.addEventListener("leavepictureinpicture", pipOff);
+pv.addEventListener("webkitpresentationmodechanged", () => { if (pip && pv.webkitPresentationMode === "inline") pipOff(); });
+pv.addEventListener("pause", () => { if (pip) pv.play().catch(() => {}); });
+
 /* 물리 버튼: 블루투스나 USB로 연결된 키보드 방식 버튼의 키를 등록해서 사용 */
 let learn = 0, lastKey = 0, held = "";
 const keyOf = e => e.code || (e.key && e.key !== "Unidentified" ? e.key : "");
@@ -338,6 +381,7 @@ function render() {
   $("cut").disabled = sending || (!linked && !state);
   set("cut", sending ? "전달 중" : state && state.rolling ? "컷" : "촬영 시작");
   const m = document.querySelector("meta[name=theme-color]");
+  if (pip) paint();
   m.content = { rolling: "#c8101c", standby: "#08713a", lost: "#1a45c4" }[s];
 }
 function show(id) { for (const v of ["home", "login", "live"]) $(v).hidden = v !== id; if (id !== "live") delete document.body.dataset.s; }
