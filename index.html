@@ -58,9 +58,12 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manip
 .time{font-size:min(5vw,5vh);font-variant-numeric:tabular-nums;min-height:1.4em}
 .op .word{font-size:min(19vw,20vh)}
 .op .mark{display:none}
-#cut{width:100%;height:24dvh;min-height:110px;border:0;border-radius:16px;background:#fff;color:#15171a;font-size:min(14vw,12vh);font-weight:900;letter-spacing:-.04em}
-#cut:active{background:#d9dce0}
-#cut:disabled{opacity:.65}
+.acts{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.act{height:24dvh;min-height:110px;border:4px solid #fff;border-radius:16px;background:#fff;color:#15171a;font-size:min(9.5vw,9vh);font-weight:900;letter-spacing:-.04em;padding:0 6px;line-height:1.2}
+.act small{display:block;font-size:14px;font-weight:700;letter-spacing:0}
+.act[aria-pressed=true]{background:none;color:#fff}
+.act:active{opacity:.75}
+.act:disabled{opacity:.5}
 .warn{background:#ffe14a;color:#15171a;font-weight:800;padding:12px 14px;border-radius:8px;margin-bottom:12px;line-height:1.45}
 .demo{background:#15171a;color:#fff;padding:8px 12px;border-radius:8px;font-size:14px;margin-top:12px;text-align:center}
 </style>
@@ -111,7 +114,10 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manip
     <input id="sc" maxlength="20" autocomplete="off" aria-label="몇 씬" placeholder="12"><label for="sc">씬</label>
     <button id="sceneBtn">표시</button>
   </form>
-  <button id="cut" hidden></button>
+  <div class="acts" id="acts" role="group" aria-label="촬영 상태 바꾸기" hidden>
+    <button class="act" id="roll" aria-pressed="false">촬영 중<small id="rollS"></small></button>
+    <button class="act" id="wait" aria-pressed="false">대기<small id="waitS"></small></button>
+  </div>
   <p class="demo" data-demo hidden>시험 모드예요. 다른 폰에는 전달되지 않아요.</p>
 </main>
 
@@ -218,31 +224,37 @@ $("loginForm").onsubmit = async e => {
   } finally { $("loginBtn").disabled = false; }
 };
 
-/* 촬영 시작 / 컷 */
-async function press() {
-  if (sending) return;
-  const want = !(state && state.rolling);
+/* 촬영 중 / 대기. 보내는 중에 반대쪽을 누르면 마지막에 누른 쪽으로 보냄 */
+let want = false;
+const linkedNow = () => contact && Date.now() - contact < LOST_MS;
+const canPress = () => !!(linkedNow() || state);
+async function press(to) {
+  if (!op || !canPress()) return;
+  if (sending) { want = to; return render(); }
+  if (linkedNow() && state && state.rolling === to) return warn("");
+  want = to;
   if (demo) { return demoSave({ state: { rolling: want, at: Date.now() } }); }
   sending = true; warn(""); render();
-  const end = Date.now() + RETRY_MS;
+  let end = Date.now() + RETRY_MS, sent = want;
   let ok = false, fresh = false, msg = "";
   while (!ok && Date.now() < end) {
+    if (sent !== want) { sent = want; end = Date.now() + RETRY_MS; }
     try {
       const t = await token(fresh); fresh = false;
-      const s = await call(`${url("/state")}?auth=${encodeURIComponent(t)}`, { method: "PUT", body: JSON.stringify({ rolling: want, at: { ".sv": "timestamp" } }) });
-      contact = Date.now(); acceptState(s); ok = true;
+      const s = await call(`${url("/state")}?auth=${encodeURIComponent(t)}`, { method: "PUT", body: JSON.stringify({ rolling: sent, at: { ".sv": "timestamp" } }) });
+      contact = Date.now(); acceptState(s); ok = sent === want;
     } catch (e) {
       if (e.login) { msg = "로그인이 풀렸어요. 로그아웃 후 다시 로그인해 주세요."; break; }
       if (e.status === 401 || e.status === 403) {
         if (!msg) { msg = "이 계정은 담당자로 등록되지 않았어요."; fresh = true; continue; }
         break;
       }
-      warn(`아직 전달되지 않았어요. 무전으로 "${want ? "촬영 시작" : "컷"}"을 알려주세요. 다시 보내는 중이에요.`);
+      warn(`아직 전달되지 않았어요. 무전으로 "${want ? "촬영 중" : "대기"}"을 알려주세요. 다시 보내는 중이에요.`);
       await new Promise(r => setTimeout(r, 1500));
     }
   }
   sending = false;
-  warn(ok ? "" : msg || `전달하지 못했어요. 무전으로 "${want ? "촬영 시작" : "컷"}"을 알리고, 연결되면 다시 눌러주세요.`);
+  warn(ok ? "" : msg || `전달하지 못했어요. 무전으로 "${want ? "촬영 중" : "대기"}"을 알리고, 연결되면 다시 눌러주세요.`);
   render();
 }
 function demoSave(part) { demoData = { ...demoData, ...part }; store.set("demo." + room, JSON.stringify(demoData)); accept(demoData); }
@@ -273,7 +285,8 @@ $("sceneForm").onsubmit = e => { e.preventDefault(); if (!$("sceneBtn").disabled
 $("noticeForm").onsubmit = e => { e.preventDefault(); if (!$("noticeBtn").disabled) send("notice", { text: $("nt").value.trim() }, acceptNotice, "공지가"); };
 $("sceneForm").oninput = $("noticeForm").oninput = () => render();
 function warn(t) { $("warn").textContent = t; $("warn").hidden = !t; }
-$("cut").onclick = press;
+$("roll").onclick = () => press(true);
+$("wait").onclick = () => press(false);
 
 /* 작은 창(PIP): 상태를 그림으로 그려 영상처럼 띄움. 시계가 멈추면 갱신이 멈췄다는 뜻 */
 let pip = false, ticker = null, canvas = null;
@@ -295,15 +308,10 @@ function paint() {
   }
   line(`${room}  ${z(d.getHours())}:${z(d.getMinutes())}:${z(d.getSeconds())}`, 322, 36, 700);
 }
-/* 작은 창의 카메라 버튼 = 촬영 시작/컷 (담당자만). 이어폰 버튼이나 전화에 반응하는 재생/정지는 일부러 쓰지 않음 */
+/* 작은 창 버튼(담당자만): 카메라 = 촬영 중, 전화 끊기 = 대기. 이어폰 버튼이나 전화에 반응하는 재생/정지는 일부러 쓰지 않음 */
 function pipButton(on) {
   if (!navigator.mediaSession) return;
-  try {
-    navigator.mediaSession.setActionHandler("togglecamera", on ? () => {
-      if (!op || $("cut").disabled || Date.now() - lastKey < 800) return;
-      lastKey = Date.now(); warn(""); press();
-    } : null);
-  } catch {}
+  for (const [a, v] of [["togglecamera", true], ["hangup", false]]) try { navigator.mediaSession.setActionHandler(a, on ? () => press(v) : null); } catch {}
 }
 function pipOff() {
   pipButton(false);
@@ -332,16 +340,20 @@ pv.addEventListener("webkitpresentationmodechanged", () => { if (pip && pv.webki
 pv.addEventListener("pause", () => { if (pip) pv.play().catch(() => {}); });
 
 /* 물리 버튼: 블루투스나 USB로 연결된 키보드 방식 버튼의 키를 등록해서 사용 */
-let learn = 0, lastKey = 0, held = "";
+let learn = 0, step = 0, firstKey = "", lastKey = 0, held = "";
+if (store.get("key")) { store.set("keyR", store.get("key")); store.set("keyS", store.get("key")); store.set("key", null); }
+const learnWait = () => { clearTimeout(learn); learn = setTimeout(() => { stopLearn(); warn("버튼 신호가 들어오지 않아 등록을 멈췄어요. 폰에 연결됐는지, 키보드 방식 버튼인지 확인해 주세요."); }, 20000); };
 const keyOf = e => e.code || (e.key && e.key !== "Unidentified" ? e.key : "");
-function stopLearn() { clearTimeout(learn); learn = 0; set("pair", store.get("key") ? "버튼 등록됨" : "버튼 등록"); }
+function stopLearn() { clearTimeout(learn); learn = 0; set("pair", store.get("keyR") ? "버튼 등록됨" : "버튼 등록"); }
 $("pair").onclick = () => {
   if (learn) { stopLearn(); return warn(""); }
-  if (store.get("key") && confirm("등록된 버튼을 해제할까요? 취소를 누르면 그대로 둬요.")) { store.set("key", null); stopLearn(); return warn(""); }
-  if (store.get("key")) return;
+  if (store.get("keyR")) {
+    if (confirm("등록된 버튼을 해제할까요? 취소를 누르면 그대로 둬요.")) { store.set("keyR", null); store.set("keyS", null); stopLearn(); warn(""); }
+    return;
+  }
   if (document.activeElement) document.activeElement.blur();
-  set("pair", "취소"); warn("연결한 버튼을 한 번 눌러주세요.");
-  learn = setTimeout(() => { stopLearn(); warn("버튼 신호가 들어오지 않았어요. 폰에 연결됐는지, 키보드 방식 버튼인지 확인해 주세요."); }, 15000);
+  step = 1; set("pair", "취소"); warn("1/2 '촬영 중'으로 쓸 버튼을 눌러주세요.");
+  learnWait();
 };
 document.addEventListener("keydown", e => {
   if (!op || $("live").hidden) return;
@@ -349,13 +361,18 @@ document.addEventListener("keydown", e => {
   if (learn) {
     e.preventDefault(); held = k;
     if (e.repeat || !k) return;
-    store.set("key", k); lastKey = Date.now(); stopLearn();
-    return warn("버튼을 등록했어요. 이제 누를 때마다 촬영 시작과 컷이 바뀌어요.");
+    if (step === 1) { firstKey = k; step = 2; lastKey = Date.now(); learnWait(); return warn("2/2 '대기'로 쓸 버튼을 눌러주세요. 버튼이 하나뿐이면 같은 버튼을 한 번 더 눌러주세요."); }
+    if (Date.now() - lastKey < 500) return;
+    store.set("keyR", firstKey); store.set("keyS", k); lastKey = Date.now(); stopLearn();
+    return warn(firstKey === k ? "버튼 1개로 등록했어요. 누를 때마다 촬영 중과 대기가 바뀌어요." : "버튼 2개를 등록했어요.");
   }
-  if (!k || k !== store.get("key") || /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
+  const kr = store.get("keyR"), ks = store.get("keyS");
+  if (!k || (k !== kr && k !== ks) || /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
   e.preventDefault(); held = k;
-  if (e.repeat || $("cut").disabled || Date.now() - lastKey < 800) return;
-  lastKey = Date.now(); warn(""); press();
+  if (e.repeat) return;
+  if (kr !== ks) return press(k === kr);
+  if (sending || Date.now() - lastKey < 800) return;
+  lastKey = Date.now(); press(!(state && state.rolling));
 });
 document.addEventListener("keyup", e => { if (held && keyOf(e) === held) { e.preventDefault(); held = ""; } });
 
@@ -393,8 +410,11 @@ function render() {
   const cur = $("nt").value.trim();
   $("noticeBtn").disabled = !!busy || cur === nt;
   set("noticeBtn", busy === "notice" ? "전달 중" : nt && !cur ? "내리기" : nt && cur === nt ? "올라감" : "올리기");
-  $("cut").disabled = sending || (!linked && !state);
-  set("cut", sending ? "전달 중" : state && state.rolling ? "컷" : "촬영 시작");
+  for (const [id, v] of [["roll", true], ["wait", false]]) {
+    const on = s !== "lost" && state.rolling === v;
+    $(id).disabled = !canPress(); $(id).setAttribute("aria-pressed", on);
+    set(id + "S", sending && want === v ? "전달 중" : on ? "지금 상태" : "누르면 바뀜");
+  }
   const m = document.querySelector("meta[name=theme-color]");
   if (pip) { paint(); try { navigator.mediaSession.setCameraActive(!!(state && state.rolling)); } catch {} }
   m.content = { rolling: "#c8101c", standby: "#08713a", lost: "#1a45c4" }[s];
@@ -407,7 +427,7 @@ function open(r, asOp) {
   if (asOp && !demo && !session && !store.get("refresh")) return show("login");
   show("live");
   $("live").classList.toggle("op", asOp);
-  $("cut").hidden = $("sceneForm").hidden = $("noticeForm").hidden = !asOp; $("logout").hidden = !asOp || demo; $("pair").hidden = !asOp; stopLearn();
+  $("acts").hidden = $("sceneForm").hidden = $("noticeForm").hidden = !asOp; $("logout").hidden = !asOp || demo; $("pair").hidden = !asOp; stopLearn();
   set("roomName", r); document.title = r + " 촬영 표시등";
   render(); poll(); stream(); awake();
 }
