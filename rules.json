@@ -1,0 +1,16 @@
+{
+  "rules": {
+    "rooms": {
+      "$room": {
+        "state": {
+          ".read": true,
+          ".write": "auth != null && root.child('operators').child(auth.uid).val() === true",
+          ".validate": "newData.hasChildren(['rolling', 'at'])",
+          "rolling": { ".validate": "newData.isBoolean()" },
+          "at": { ".validate": "newData.val() === now" },
+          "$other": { ".validate": false }
+        }
+      }
+    }
+  }
+}

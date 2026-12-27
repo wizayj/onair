@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#15171a">
+<title>촬영 표시등</title>
+<style>
+:root{--bg:#15171a;--red:#c8101c;--green:#08713a;--blue:#1a45c4}
+*{box-sizing:border-box;margin:0}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{background:var(--bg);color:#fff;font-family:"Apple SD Gothic Neo","Noto Sans KR","Noto Sans CJK KR",sans-serif;word-break:keep-all;-webkit-text-size-adjust:100%}
+body[data-s=rolling]{background:var(--red)}
+body[data-s=standby]{background:var(--green)}
+body[data-s=lost]{background:var(--blue)}
+main{min-height:100%;min-height:100dvh;padding:max(20px,env(safe-area-inset-top)) 20px max(20px,env(safe-area-inset-bottom));display:flex;flex-direction:column}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+:focus-visible{outline:4px solid #fff;outline-offset:3px}
+.form{justify-content:center;gap:14px;max-width:420px;width:100%;margin:0 auto}
+.form h1{font-size:34px;font-weight:900;letter-spacing:-.03em}
+.form p{color:#c3c8ce;line-height:1.6}
+.form label{font-weight:700;margin-top:8px}
+.form input{width:100%;height:54px;border:2px solid #5a626b;background:#22262b;padding:0 14px;border-radius:8px;font-size:18px}
+.solid{min-height:56px;border:0;border-radius:8px;background:#fff;color:#15171a;font-weight:800;font-size:18px;width:100%}
+.line{min-height:52px;border:2px solid currentColor;border-radius:8px;background:none;font-weight:700;width:100%}
+.err{color:#ffb8b0!important;min-height:1.6em}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;font-weight:700}
+.top button{background:none;border:0;min-height:44px;padding:0 4px;text-decoration:underline;text-underline-offset:4px;white-space:nowrap}
+.sign{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:2vh;padding:16px 0}
+.mark{width:min(22vw,18vh);aspect-ratio:1;border-radius:50%;border:min(3vw,2.4vh) solid #fff}
+[data-s=rolling] .mark{background:#fff;animation:p 1.6s ease-in-out infinite}
+[data-s=lost] .mark{border-style:dashed}
+@keyframes p{50%{opacity:.35}}
+@media(prefers-reduced-motion:reduce){.mark{animation:none!important}}
+.word{font-size:min(25vw,34vh);font-weight:900;line-height:1.05;letter-spacing:-.05em;white-space:nowrap}
+[data-s=lost] .word{font-size:min(20vw,30vh)}
+.sub{font-size:min(6.2vw,6vh);font-weight:700}
+.time{font-size:min(5vw,5vh);font-variant-numeric:tabular-nums;min-height:1.4em}
+.op .word{font-size:min(19vw,20vh)}
+.op .mark{display:none}
+#cut{width:100%;height:32dvh;min-height:130px;border:0;border-radius:16px;background:#fff;color:#15171a;font-size:min(14vw,12vh);font-weight:900;letter-spacing:-.04em}
+#cut:active{background:#d9dce0}
+#cut:disabled{opacity:.65}
+.warn{background:#ffe14a;color:#15171a;font-weight:800;padding:12px 14px;border-radius:8px;margin-bottom:12px;line-height:1.45}
+.demo{background:#15171a;color:#fff;padding:8px 12px;border-radius:8px;font-size:14px;margin-top:12px;text-align:center}
+</style>
+</head>
+<body>
+<main id="home" class="form" hidden>
+  <h1>촬영 표시등</h1>
+  <p>현장에서 정한 방 이름을 넣으면 지금 촬영 중인지 화면 전체 색으로 보여줘요.</p>
+  <label for="room">방 이름</label>
+  <input id="room" autocomplete="off" autocapitalize="none" maxlength="30" placeholder="예: a팀">
+  <p class="err" id="homeErr" role="alert"></p>
+  <button class="solid" id="goView">표시 화면 열기</button>
+  <button class="line" id="goOp">버튼 담당자로 들어가기</button>
+  <p class="demo" data-demo hidden>시험 모드예요. 다른 폰에는 전달되지 않아요.</p>
+</main>
+
+<main id="login" class="form" hidden>
+  <h1>버튼 담당자</h1>
+  <p>등록된 담당자만 촬영 상태를 바꿀 수 있어요.</p>
+  <form id="loginForm" style="display:contents">
+    <label for="email">이메일</label>
+    <input id="email" type="email" autocomplete="username" required>
+    <label for="pw">비밀번호</label>
+    <input id="pw" type="password" autocomplete="current-password" required>
+    <p class="err" id="loginErr" role="alert"></p>
+    <button class="solid" id="loginBtn">로그인</button>
+  </form>
+  <button class="line" id="loginBack">표시 화면으로</button>
+</main>
+
+<main id="live" hidden>
+  <div class="top"><span id="roomName"></span><span><button id="share">링크 공유</button> <button id="logout" hidden>로그아웃</button></span></div>
+  <div class="sign" role="status" aria-live="polite">
+    <div class="mark" aria-hidden="true"></div>
+    <div class="word" id="word"></div>
+    <div class="sub" id="sub"></div>
+    <div class="time" id="time" aria-live="off"></div>
+  </div>
+  <div class="warn" id="warn" role="alert" hidden></div>
+  <button id="cut" hidden></button>
+  <p class="demo" data-demo hidden>시험 모드예요. 다른 폰에는 전달되지 않아요.</p>
+</main>
+
+<script src="config.js"></script>
+<script>
+(() => {
+const POLL_MS = 5000, LOST_MS = 12000, TIMEOUT_MS = 4000, RETRY_MS = 30000;
+const C = window.ONAIR_CONFIG || {};
+const DB = (C.databaseURL || "").trim().replace(/\/+$/, ""), KEY = (C.apiKey || "").trim();
+const AUTH = C.authBase || "https://identitytoolkit.googleapis.com", TOKEN = C.tokenBase || "https://securetoken.googleapis.com";
+const demo = !DB || !KEY;
+const $ = id => document.getElementById(id);
+const store = {
+  get(k){ try { return localStorage.getItem("onair." + k); } catch { return null; } },
+  set(k, v){ try { v == null ? localStorage.removeItem("onair." + k) : localStorage.setItem("onair." + k, v); } catch {} }
+};
+const clean = s => (s || "").trim().toLowerCase().replace(/[^0-9a-z가-힣_-]/g, "").slice(0, 30);
+
+let room = "", op = false, state = null, contact = 0, es = null, esRetry = 0, sending = false;
+let session = null, demoState = null;
+
+async function call(url, opt = {}, ms = TIMEOUT_MS) {
+  const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
+  try {
+    const r = await fetch(url, { cache: "no-store", ...opt, signal: c.signal });
+    const body = await r.json().catch(() => null);
+    if (!r.ok) throw Object.assign(new Error("http"), { status: r.status, body });
+    return body;
+  } finally { clearTimeout(t); }
+}
+const stateURL = () => `${DB}/rooms/${encodeURIComponent(room)}/state.json`;
+
+/* 상태 받기: 스트림으로 즉시, 5초 확인으로 연결 여부 판단 */
+function accept(s) {
+  contact = Date.now();
+  if (s && typeof s.rolling === "boolean" && (!state || s.at >= state.at)) state = { rolling: s.rolling, at: s.at };
+  if (s === null) state = null;
+  render();
+}
+async function poll() {
+  if (!room || document.hidden) return;
+  if (demo) {
+    let s = demoState; try { s = JSON.parse(store.get("demo." + room)) || s; } catch {}
+    return accept(s);
+  }
+  const r = room;
+  try { const s = await call(stateURL()); if (r === room) accept(s); } catch { render(); }
+}
+function stream() {
+  if (demo || !window.EventSource) return;
+  if (es) es.close();
+  clearTimeout(esRetry);
+  const me = es = new EventSource(stateURL());
+  me.addEventListener("put", e => {
+    if (me !== es) return;
+    const m = JSON.parse(e.data);
+    if (m.path === "/") accept(m.data); else poll();
+  });
+  me.addEventListener("patch", () => poll());
+  me.onerror = () => { if (me === es && me.readyState === 2) esRetry = setTimeout(stream, 5000); };
+}
+
+/* 담당자 로그인 */
+function saveSession(id, refresh, sec) { session = { id, refresh, until: Date.now() + (sec - 120) * 1000 }; store.set("refresh", refresh); }
+async function token(force) {
+  if (session && !force && Date.now() < session.until) return session.id;
+  const refresh = (session && session.refresh) || store.get("refresh");
+  if (!refresh) throw Object.assign(new Error("login"), { login: true });
+  try {
+    const r = await call(`${TOKEN}/v1/token?key=${encodeURIComponent(KEY)}`, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: "grant_type=refresh_token&refresh_token=" + encodeURIComponent(refresh) });
+    saveSession(r.id_token, r.refresh_token, +r.expires_in);
+    return session.id;
+  } catch (e) { if (e.status === 400 || e.status === 403) e.login = true; throw e; }
+}
+$("loginForm").onsubmit = async e => {
+  e.preventDefault();
+  $("loginErr").textContent = ""; $("loginBtn").disabled = true;
+  try {
+    const r = await call(`${AUTH}/v1/accounts:signInWithPassword?key=${encodeURIComponent(KEY)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: $("email").value.trim(), password: $("pw").value, returnSecureToken: true }) }, 10000);
+    saveSession(r.idToken, r.refreshToken, +r.expiresIn);
+    $("pw").value = ""; open(room, true);
+  } catch (e) {
+    const m = (e.body && e.body.error && e.body.error.message) || "";
+    $("loginErr").textContent = /INVALID|NOT_FOUND/.test(m) && !/API/.test(m) ? "이메일이나 비밀번호가 맞지 않아요."
+      : /TOO_MANY/.test(m) ? "여러 번 틀려서 잠시 막혔어요. 조금 뒤에 다시 해주세요."
+      : e.status ? "로그인 설정을 확인해 주세요. (" + (m || e.status) + ")" : "인터넷 연결을 확인하고 다시 눌러주세요.";
+  } finally { $("loginBtn").disabled = false; }
+};
+
+/* 촬영 시작 / 컷 */
+async function press() {
+  if (sending) return;
+  const want = !(state && state.rolling);
+  if (demo) { demoState = { rolling: want, at: Date.now() }; store.set("demo." + room, JSON.stringify(demoState)); return accept(demoState); }
+  sending = true; warn(""); render();
+  const end = Date.now() + RETRY_MS;
+  let ok = false, fresh = false, msg = "";
+  while (!ok && Date.now() < end) {
+    try {
+      const t = await token(fresh); fresh = false;
+      const s = await call(`${stateURL()}?auth=${encodeURIComponent(t)}`, { method: "PUT", body: JSON.stringify({ rolling: want, at: { ".sv": "timestamp" } }) });
+      accept(s); ok = true;
+    } catch (e) {
+      if (e.login) { msg = "로그인이 풀렸어요. 로그아웃 후 다시 로그인해 주세요."; break; }
+      if (e.status === 401 || e.status === 403) {
+        if (!msg) { msg = "이 계정은 담당자로 등록되지 않았어요."; fresh = true; continue; }
+        break;
+      }
+      warn(`아직 전달되지 않았어요. 무전으로 "${want ? "촬영 시작" : "컷"}"을 알려주세요. 다시 보내는 중이에요.`);
+      await new Promise(r => setTimeout(r, 1500));
+    }
+  }
+  sending = false;
+  warn(ok ? "" : msg || `전달하지 못했어요. 무전으로 "${want ? "촬영 시작" : "컷"}"을 알리고, 연결되면 다시 눌러주세요.`);
+  render();
+}
+function warn(t) { $("warn").textContent = t; $("warn").hidden = !t; }
+$("cut").onclick = press;
+
+/* 화면 */
+function set(id, t) { if ($(id).textContent !== t) $(id).textContent = t; }
+function render() {
+  if (!room || $("live").hidden) return;
+  const linked = contact && Date.now() - contact < LOST_MS;
+  const s = !linked || !state ? "lost" : state.rolling ? "rolling" : "standby";
+  document.body.dataset.s = s;
+  if (s === "lost") {
+    set("word", linked ? "신호 없음" : contact ? "연결 끊김" : "연결 중");
+    set("sub", linked ? "아직 시작 전이에요. 확인하고 들어가세요" : "촬영 중일 수 있어요. 확인하고 들어가세요");
+  } else {
+    set("word", s === "rolling" ? "촬영 중" : "대기");
+    set("sub", s === "rolling" ? "조용히! 들어오지 마세요" : "지금은 움직여도 돼요");
+  }
+  if (s === "lost") set("time", "");
+  else {
+    const n = Math.max(0, Math.floor((Date.now() - state.at) / 1000)), z = x => String(x).padStart(2, "0"), h = Math.floor(n / 3600);
+    set("time", (h ? h + ":" : "") + z(Math.floor(n / 60) % 60) + ":" + z(n % 60));
+  }
+  $("cut").disabled = sending || (!linked && !state);
+  set("cut", sending ? "전달 중" : state && state.rolling ? "컷" : "촬영 시작");
+  const m = document.querySelector("meta[name=theme-color]");
+  m.content = { rolling: "#c8101c", standby: "#08713a", lost: "#1a45c4" }[s];
+}
+function show(id) { for (const v of ["home", "login", "live"]) $(v).hidden = v !== id; if (id !== "live") delete document.body.dataset.s; }
+function open(r, asOp) {
+  if (r !== room) { state = null; contact = 0; }
+  room = r; op = asOp; warn("");
+  try { history.replaceState(null, "", "?room=" + encodeURIComponent(r) + (asOp ? "&op=1" : "")); } catch {}
+  if (asOp && !demo && !session && !store.get("refresh")) return show("login");
+  show("live");
+  $("live").classList.toggle("op", asOp);
+  $("cut").hidden = !asOp; $("logout").hidden = !asOp || demo;
+  set("roomName", r); document.title = r + " 촬영 표시등";
+  render(); poll(); stream(); awake();
+}
+function enter(asOp) {
+  const r = clean($("room").value);
+  if (!r) { $("homeErr").textContent = "방 이름을 한글, 영문, 숫자로 넣어주세요."; $("room").focus(); return; }
+  $("homeErr").textContent = ""; open(r, asOp);
+}
+$("goView").onclick = () => enter(false);
+$("goOp").onclick = () => enter(true);
+$("room").onkeydown = e => { if (e.key === "Enter") enter(false); };
+$("loginBack").onclick = () => open(room, false);
+$("logout").onclick = () => { session = null; store.set("refresh", null); open(room, false); };
+$("share").onclick = async () => {
+  const url = location.href.split("?")[0] + "?room=" + encodeURIComponent(room);
+  try { if (navigator.share) await navigator.share({ title: "촬영 표시등", url }); else throw 0; }
+  catch (e) {
+    if (e && e.name === "AbortError") return;
+    try { await navigator.clipboard.writeText(url); set("share", "복사했어요"); setTimeout(() => set("share", "링크 공유"), 1800); } catch { prompt("이 링크를 복사하세요", url); }
+  }
+};
+
+/* 화면 꺼짐 방지 */
+let lock = null;
+async function awake() {
+  if (!room || document.hidden || !navigator.wakeLock || (lock && !lock.released)) return;
+  try { lock = await navigator.wakeLock.request("screen"); } catch {}
+}
+document.addEventListener("click", awake);
+document.addEventListener("visibilitychange", () => { render(); if (!document.hidden && room) { poll(); stream(); awake(); } });
+window.addEventListener("online", () => { if (room) { poll(); stream(); } });
+window.addEventListener("storage", () => demo && poll());
+setInterval(poll, POLL_MS); setInterval(render, 500);
+
+document.querySelectorAll("[data-demo]").forEach(e => e.hidden = !demo);
+const q = new URLSearchParams(location.search), first = clean(q.get("room"));
+if (first) open(first, q.get("op") === "1"); else show("home");
+})();
+</script>
+</body>
+</html>
