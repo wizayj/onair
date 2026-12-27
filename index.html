@@ -77,7 +77,7 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manip
 </main>
 
 <main id="live" hidden>
-  <div class="top"><span id="roomName"></span><span><button id="share">링크 공유</button> <button id="logout" hidden>로그아웃</button></span></div>
+  <div class="top"><span></span><span><button id="share">링크 공유</button> <button id="logout" hidden>로그아웃</button></span></div>
   <div class="sign" role="status" aria-live="polite">
     <div class="mark" aria-hidden="true"></div>
     <div class="word" id="word"></div>
@@ -238,7 +238,6 @@ function open(r, asOp) {
   show("live");
   $("live").classList.toggle("op", asOp);
   $("cut").hidden = !asOp; $("logout").hidden = !asOp || demo;
-  set("roomName", r); document.title = r + " 촬영 표시등";
   render(); poll(); stream(); awake();
 }
 function enter(asOp) {
