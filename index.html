@@ -30,6 +30,20 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manip
 .line{min-height:52px;border:2px solid currentColor;border-radius:8px;background:none;font-weight:700;width:100%}
 .err{color:#ffb8b0!important;min-height:1.6em}
 .top{display:flex;justify-content:space-between;align-items:center;gap:12px;font-weight:700}
+#roomName{font-size:min(6vw,30px);font-weight:900;letter-spacing:-.02em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.top>span:last-child{flex:none}
+.scene{font-size:min(13vw,13vh);font-weight:900;letter-spacing:-.04em;line-height:1.15;overflow-wrap:anywhere}
+.op .scene{font-size:min(9vw,9vh)}
+.notice{background:#fff;color:#15171a;border-radius:10px;padding:14px 16px;font-size:min(5.4vw,26px);font-weight:800;line-height:1.4;overflow-wrap:anywhere;margin-bottom:12px}
+.notice small{display:block;font-size:14px;font-weight:700;color:#4d545c;margin-bottom:2px}
+.op .notice{display:none}
+.row{display:flex;align-items:center;gap:8px;margin-bottom:12px;font-weight:800}
+.row input{height:52px;border:2px solid #fff;background:rgba(0,0,0,.28);border-radius:8px;padding:0 8px;font-size:20px;font-weight:800;text-align:center;min-width:0}
+#nt{flex:1 1 0;text-align:left!important;font-size:17px!important}
+#nt::placeholder{color:#fff;opacity:.75}
+#ep{flex:2 1 0}#sc{flex:3 1 0}
+.row button{flex:none;height:52px;padding:0 16px;border:0;border-radius:8px;background:#fff;color:#15171a;font-weight:800}
+.row button:disabled{opacity:.5}
 .top button{background:none;border:0;min-height:44px;padding:0 4px;text-decoration:underline;text-underline-offset:4px;white-space:nowrap}
 .sign{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:2vh;padding:16px 0}
 .mark{width:min(22vw,18vh);aspect-ratio:1;border-radius:50%;border:min(3vw,2.4vh) solid #fff}
@@ -43,7 +57,7 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manip
 .time{font-size:min(5vw,5vh);font-variant-numeric:tabular-nums;min-height:1.4em}
 .op .word{font-size:min(19vw,20vh)}
 .op .mark{display:none}
-#cut{width:100%;height:32dvh;min-height:130px;border:0;border-radius:16px;background:#fff;color:#15171a;font-size:min(14vw,12vh);font-weight:900;letter-spacing:-.04em}
+#cut{width:100%;height:24dvh;min-height:110px;border:0;border-radius:16px;background:#fff;color:#15171a;font-size:min(14vw,12vh);font-weight:900;letter-spacing:-.04em}
 #cut:active{background:#d9dce0}
 #cut:disabled{opacity:.65}
 .warn{background:#ffe14a;color:#15171a;font-weight:800;padding:12px 14px;border-radius:8px;margin-bottom:12px;line-height:1.45}
@@ -77,14 +91,25 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manip
 </main>
 
 <main id="live" hidden>
-  <div class="top"><span></span><span><button id="share">링크 공유</button> <button id="logout" hidden>로그아웃</button></span></div>
+  <div class="top"><span id="roomName"></span><span><button id="share">링크 공유</button> <button id="logout" hidden>로그아웃</button></span></div>
   <div class="sign" role="status" aria-live="polite">
     <div class="mark" aria-hidden="true"></div>
     <div class="word" id="word"></div>
     <div class="sub" id="sub"></div>
+    <div class="scene" id="scene" hidden></div>
     <div class="time" id="time" aria-live="off"></div>
   </div>
+  <div class="notice" id="notice" role="status" hidden><small id="noticeAt"></small><span id="noticeText"></span></div>
   <div class="warn" id="warn" role="alert" hidden></div>
+  <form id="noticeForm" class="row" hidden>
+    <input id="nt" maxlength="100" autocomplete="off" aria-label="공지" placeholder="공지 쓰기">
+    <button id="noticeBtn">올리기</button>
+  </form>
+  <form id="sceneForm" class="row" hidden>
+    <input id="ep" maxlength="10" autocomplete="off" aria-label="몇 부" placeholder="3"><label for="ep">부</label>
+    <input id="sc" maxlength="20" autocomplete="off" aria-label="몇 씬" placeholder="12"><label for="sc">씬</label>
+    <button id="sceneBtn">표시</button>
+  </form>
   <button id="cut" hidden></button>
   <p class="demo" data-demo hidden>시험 모드예요. 다른 폰에는 전달되지 않아요.</p>
 </main>
@@ -105,7 +130,7 @@ const store = {
 const clean = s => (s || "").trim().toLowerCase().replace(/[^0-9a-z가-힣_-]/g, "").slice(0, 30);
 
 let room = "", op = false, state = null, contact = 0, es = null, esRetry = 0, sending = false;
-let session = null, demoState = null;
+let session = null, demoData = {}, scene = null, sceneShown = "", notice = null, noticeShown = "", busy = "";
 
 async function call(url, opt = {}, ms = TIMEOUT_MS) {
   const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
@@ -116,33 +141,49 @@ async function call(url, opt = {}, ms = TIMEOUT_MS) {
     return body;
   } finally { clearTimeout(t); }
 }
-const stateURL = () => `${DB}/rooms/${encodeURIComponent(room)}/state.json`;
+const url = (part = "") => `${DB}/rooms/${encodeURIComponent(room)}${part}.json`;
 
 /* 상태 받기: 스트림으로 즉시, 5초 확인으로 연결 여부 판단 */
-function accept(s) {
+function acceptState(s) {
+  if (!s) state = null;
+  else if (typeof s.rolling === "boolean" && (!state || s.at >= state.at)) state = { rolling: s.rolling, at: s.at };
+}
+function acceptScene(s) {
+  if (!s) scene = null;
+  else if (!scene || s.at >= scene.at) scene = { ep: String(s.ep || ""), sc: String(s.sc || ""), at: s.at };
+}
+function acceptNotice(s) {
+  if (!s) notice = null;
+  else if (!notice || s.at >= notice.at) notice = { text: String(s.text || ""), at: s.at };
+}
+function accept(d) {
   contact = Date.now();
-  if (s && typeof s.rolling === "boolean" && (!state || s.at >= state.at)) state = { rolling: s.rolling, at: s.at };
-  if (s === null) state = null;
+  acceptState(d && d.state); acceptScene(d && d.scene); acceptNotice(d && d.notice);
   render();
 }
 async function poll() {
   if (!room || document.hidden) return;
   if (demo) {
-    let s = demoState; try { s = JSON.parse(store.get("demo." + room)) || s; } catch {}
-    return accept(s);
+    try { demoData = JSON.parse(store.get("demo." + room)) || demoData; } catch {}
+    return accept(demoData);
   }
   const r = room;
-  try { const s = await call(stateURL()); if (r === room) accept(s); } catch { render(); }
+  try { const s = await call(url()); if (r === room) accept(s); } catch { render(); }
 }
 function stream() {
   if (demo || !window.EventSource) return;
   if (es) es.close();
   clearTimeout(esRetry);
-  const me = es = new EventSource(stateURL());
+  const me = es = new EventSource(url());
   me.addEventListener("put", e => {
     if (me !== es) return;
     const m = JSON.parse(e.data);
-    if (m.path === "/") accept(m.data); else poll();
+    if (m.path === "/") return accept(m.data);
+    if (m.path === "/state") acceptState(m.data);
+    else if (m.path === "/scene") acceptScene(m.data);
+    else if (m.path === "/notice") acceptNotice(m.data);
+    else return poll();
+    contact = Date.now(); render();
   });
   me.addEventListener("patch", () => poll());
   me.onerror = () => { if (me === es && me.readyState === 2) esRetry = setTimeout(stream, 5000); };
@@ -179,15 +220,15 @@ $("loginForm").onsubmit = async e => {
 async function press() {
   if (sending) return;
   const want = !(state && state.rolling);
-  if (demo) { demoState = { rolling: want, at: Date.now() }; store.set("demo." + room, JSON.stringify(demoState)); return accept(demoState); }
+  if (demo) { return demoSave({ state: { rolling: want, at: Date.now() } }); }
   sending = true; warn(""); render();
   const end = Date.now() + RETRY_MS;
   let ok = false, fresh = false, msg = "";
   while (!ok && Date.now() < end) {
     try {
       const t = await token(fresh); fresh = false;
-      const s = await call(`${stateURL()}?auth=${encodeURIComponent(t)}`, { method: "PUT", body: JSON.stringify({ rolling: want, at: { ".sv": "timestamp" } }) });
-      accept(s); ok = true;
+      const s = await call(`${url("/state")}?auth=${encodeURIComponent(t)}`, { method: "PUT", body: JSON.stringify({ rolling: want, at: { ".sv": "timestamp" } }) });
+      contact = Date.now(); acceptState(s); ok = true;
     } catch (e) {
       if (e.login) { msg = "로그인이 풀렸어요. 로그아웃 후 다시 로그인해 주세요."; break; }
       if (e.status === 401 || e.status === 403) {
@@ -202,6 +243,33 @@ async function press() {
   warn(ok ? "" : msg || `전달하지 못했어요. 무전으로 "${want ? "촬영 시작" : "컷"}"을 알리고, 연결되면 다시 눌러주세요.`);
   render();
 }
+function demoSave(part) { demoData = { ...demoData, ...part }; store.set("demo." + room, JSON.stringify(demoData)); accept(demoData); }
+
+/* 몇 부 몇 씬 */
+const sceneText = (e, c) => [e && (/부$/.test(e) ? e : e + "부"), c && (/씬$/.test(c) ? c : c + "씬")].filter(Boolean).join(" ");
+async function send(part, v, took, name) {
+  if (busy) return;
+  if (document.activeElement) document.activeElement.blur();
+  if (demo) return demoSave({ [part]: { ...v, at: Date.now() } });
+  busy = part; warn(""); render();
+  let msg = "";
+  for (let i = 0; i < 2; i++) {
+    try {
+      const t = await token(i > 0);
+      const s = await call(`${url("/" + part)}?auth=${encodeURIComponent(t)}`, { method: "PUT", body: JSON.stringify({ ...v, at: { ".sv": "timestamp" } }) });
+      contact = Date.now(); took(s); msg = ""; break;
+    } catch (e) {
+      msg = e.login ? "로그인이 풀렸어요. 로그아웃 후 다시 로그인해 주세요." : e.status === 401 || e.status === 403 ? "이 계정은 담당자로 등록되지 않았어요." : name + " 전달되지 않았어요. 연결을 확인하고 다시 눌러주세요.";
+      if (e.login) break;
+    }
+  }
+  busy = "";
+  if (msg || !sending) warn(msg);
+  render();
+}
+$("sceneForm").onsubmit = e => { e.preventDefault(); if (!$("sceneBtn").disabled) send("scene", { ep: $("ep").value.trim(), sc: $("sc").value.trim() }, acceptScene, "씬 번호가"); };
+$("noticeForm").onsubmit = e => { e.preventDefault(); if (!$("noticeBtn").disabled) send("notice", { text: $("nt").value.trim() }, acceptNotice, "공지가"); };
+$("sceneForm").oninput = $("noticeForm").oninput = () => render();
 function warn(t) { $("warn").textContent = t; $("warn").hidden = !t; }
 $("cut").onclick = press;
 
@@ -224,6 +292,21 @@ function render() {
     const n = Math.max(0, Math.floor((Date.now() - state.at) / 1000)), z = x => String(x).padStart(2, "0"), h = Math.floor(n / 3600);
     set("time", (h ? h + ":" : "") + z(Math.floor(n / 60) % 60) + ":" + z(n % 60));
   }
+  const now = scene ? scene.ep + "|" + scene.sc : "|", text = s !== "lost" && scene ? sceneText(scene.ep, scene.sc) : "";
+  set("scene", text); $("scene").hidden = !text;
+  if (now !== sceneShown) {
+    if ($("ep").value.trim() + "|" + $("sc").value.trim() === sceneShown) { $("ep").value = scene ? scene.ep : ""; $("sc").value = scene ? scene.sc : ""; }
+    sceneShown = now;
+  }
+  $("sceneBtn").disabled = !!busy || $("ep").value.trim() + "|" + $("sc").value.trim() === now;
+  set("sceneBtn", busy === "scene" ? "전달 중" : "표시");
+  const nt = notice ? notice.text : "", typed = $("nt").value.trim();
+  set("noticeText", nt); $("notice").hidden = !nt;
+  if (nt) { const d = new Date(notice.at), z = x => String(x).padStart(2, "0"); set("noticeAt", `공지 ${d.getMonth() + 1}/${d.getDate()} ${z(d.getHours())}:${z(d.getMinutes())}`); }
+  if (nt !== noticeShown) { if (typed === noticeShown) $("nt").value = nt; noticeShown = nt; }
+  const cur = $("nt").value.trim();
+  $("noticeBtn").disabled = !!busy || cur === nt;
+  set("noticeBtn", busy === "notice" ? "전달 중" : nt && !cur ? "내리기" : nt && cur === nt ? "올라감" : "올리기");
   $("cut").disabled = sending || (!linked && !state);
   set("cut", sending ? "전달 중" : state && state.rolling ? "컷" : "촬영 시작");
   const m = document.querySelector("meta[name=theme-color]");
@@ -231,13 +314,14 @@ function render() {
 }
 function show(id) { for (const v of ["home", "login", "live"]) $(v).hidden = v !== id; if (id !== "live") delete document.body.dataset.s; }
 function open(r, asOp) {
-  if (r !== room) { state = null; contact = 0; }
+  if (r !== room) { state = scene = notice = null; contact = 0; demoData = {}; sceneShown = "|"; noticeShown = ""; $("nt").value = $("ep").value = $("sc").value = ""; }
   room = r; op = asOp; warn("");
   try { history.replaceState(null, "", "?room=" + encodeURIComponent(r) + (asOp ? "&op=1" : "")); } catch {}
   if (asOp && !demo && !session && !store.get("refresh")) return show("login");
   show("live");
   $("live").classList.toggle("op", asOp);
-  $("cut").hidden = !asOp; $("logout").hidden = !asOp || demo;
+  $("cut").hidden = $("sceneForm").hidden = $("noticeForm").hidden = !asOp; $("logout").hidden = !asOp || demo;
+  set("roomName", r); document.title = r + " 촬영 표시등";
   render(); poll(); stream(); awake();
 }
 function enter(asOp) {
@@ -251,11 +335,11 @@ $("room").onkeydown = e => { if (e.key === "Enter") enter(false); };
 $("loginBack").onclick = () => open(room, false);
 $("logout").onclick = () => { session = null; store.set("refresh", null); open(room, false); };
 $("share").onclick = async () => {
-  const url = location.href.split("?")[0] + "?room=" + encodeURIComponent(room);
-  try { if (navigator.share) await navigator.share({ title: "촬영 표시등", url }); else throw 0; }
+  const link = location.href.split("?")[0] + "?room=" + encodeURIComponent(room);
+  try { if (navigator.share) await navigator.share({ title: "촬영 표시등", url: link }); else throw 0; }
   catch (e) {
     if (e && e.name === "AbortError") return;
-    try { await navigator.clipboard.writeText(url); set("share", "복사했어요"); setTimeout(() => set("share", "링크 공유"), 1800); } catch { prompt("이 링크를 복사하세요", url); }
+    try { await navigator.clipboard.writeText(link); set("share", "복사했어요"); setTimeout(() => set("share", "링크 공유"), 1800); } catch { prompt("이 링크를 복사하세요", link); }
   }
 };
 

@@ -2,13 +2,48 @@
   "rules": {
     "rooms": {
       "$room": {
+        ".read": true,
         "state": {
-          ".read": true,
           ".write": "auth != null && root.child('operators').child(auth.uid).val() === true",
           ".validate": "newData.hasChildren(['rolling', 'at'])",
-          "rolling": { ".validate": "newData.isBoolean()" },
-          "at": { ".validate": "newData.val() === now" },
-          "$other": { ".validate": false }
+          "rolling": {
+            ".validate": "newData.isBoolean()"
+          },
+          "at": {
+            ".validate": "newData.val() === now"
+          },
+          "$other": {
+            ".validate": false
+          }
+        },
+        "scene": {
+          ".write": "auth != null && root.child('operators').child(auth.uid).val() === true",
+          ".validate": "newData.hasChildren(['ep', 'sc', 'at'])",
+          "ep": {
+            ".validate": "newData.isString() && newData.val().length <= 10"
+          },
+          "sc": {
+            ".validate": "newData.isString() && newData.val().length <= 20"
+          },
+          "at": {
+            ".validate": "newData.val() === now"
+          },
+          "$other": {
+            ".validate": false
+          }
+        },
+        "notice": {
+          ".write": "auth != null && root.child('operators').child(auth.uid).val() === true",
+          ".validate": "newData.hasChildren(['text', 'at'])",
+          "text": {
+            ".validate": "newData.isString() && newData.val().length <= 100"
+          },
+          "at": {
+            ".validate": "newData.val() === now"
+          },
+          "$other": {
+            ".validate": false
+          }
         }
       }
     }
